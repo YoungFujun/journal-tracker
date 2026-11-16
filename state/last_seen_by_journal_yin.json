@@ -1,51 +1,51 @@
 {
   "Journal of Political Economy": {
     "source": "rss",
-    "last_run_utc": "2026-11-09T07:40:38Z",
-    "new_count": 3,
-    "last_article_date": "2026-10-30",
-    "last_updated_run_utc": "2026-11-09T07:40:38Z"
+    "last_run_utc": "2026-11-16T07:40:40Z",
+    "new_count": 2,
+    "last_article_date": "2026-11-11",
+    "last_updated_run_utc": "2026-11-16T07:40:40Z"
   },
   "Econometrica": {
     "source": "rss",
-    "last_run_utc": "2026-11-09T07:40:38Z",
+    "last_run_utc": "2026-11-16T07:40:40Z",
     "new_count": 0,
     "last_article_date": "2026-09-23",
     "last_updated_run_utc": "2026-09-28T06:20:06Z"
   },
   "Journal of Urban Economics": {
     "source": "rss",
-    "last_run_utc": "2026-11-09T07:40:38Z",
+    "last_run_utc": "2026-11-16T07:40:40Z",
     "new_count": 1,
     "last_article_date": "2026-11-30",
-    "last_updated_run_utc": "2026-11-09T07:40:38Z"
+    "last_updated_run_utc": "2026-11-16T07:40:40Z"
   },
   "NBER Working Papers (Regional Economics)": {
     "source": "rss",
-    "last_run_utc": "2026-11-09T07:40:38Z",
-    "new_count": 6,
-    "last_article_date": "2026-11-09",
-    "last_updated_run_utc": "2026-11-09T07:40:38Z"
+    "last_run_utc": "2026-11-16T07:40:40Z",
+    "new_count": 8,
+    "last_article_date": "2026-11-16",
+    "last_updated_run_utc": "2026-11-16T07:40:40Z"
   },
   "American Economic Review": {
     "source": "crossref",
-    "last_run_utc": "2026-11-09T07:40:38Z",
+    "last_run_utc": "2026-11-16T07:40:40Z",
     "new_count": 0,
     "last_article_date": "2026-11-01",
     "last_updated_run_utc": "2026-11-02T07:14:17Z"
   },
   "The Quarterly Journal of Economics": {
     "source": "crossref",
-    "last_run_utc": "2026-11-09T07:40:38Z",
-    "new_count": 1,
-    "last_article_date": "2026-11-05",
-    "last_updated_run_utc": "2026-11-09T07:40:38Z"
+    "last_run_utc": "2026-11-16T07:40:40Z",
+    "new_count": 3,
+    "last_article_date": "2026-11-11",
+    "last_updated_run_utc": "2026-11-16T07:40:40Z"
   },
   "The Review of Economic Studies": {
     "source": "crossref",
-    "last_run_utc": "2026-11-09T07:40:38Z",
-    "new_count": 1,
-    "last_article_date": "2026-11-07",
-    "last_updated_run_utc": "2026-11-09T07:40:38Z"
+    "last_run_utc": "2026-11-16T07:40:40Z",
+    "new_count": 5,
+    "last_article_date": "2026-11-13",
+    "last_updated_run_utc": "2026-11-16T07:40:40Z"
   }
 }
