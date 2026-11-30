@@ -1,51 +1,51 @@
 {
   "Journal of Political Economy": {
     "source": "rss",
-    "last_run_utc": "2026-11-23T08:35:41Z",
-    "new_count": 2,
-    "last_article_date": "2026-11-19",
-    "last_updated_run_utc": "2026-11-23T08:35:41Z"
+    "last_run_utc": "2026-11-30T09:28:23Z",
+    "new_count": 3,
+    "last_article_date": "2026-11-24",
+    "last_updated_run_utc": "2026-11-30T09:28:23Z"
   },
   "Econometrica": {
     "source": "rss",
-    "last_run_utc": "2026-11-23T08:35:41Z",
-    "new_count": 17,
+    "last_run_utc": "2026-11-30T09:28:23Z",
+    "new_count": 0,
     "last_article_date": "2026-11-21",
     "last_updated_run_utc": "2026-11-23T08:35:41Z"
   },
   "Journal of Urban Economics": {
     "source": "rss",
-    "last_run_utc": "2026-11-23T08:35:41Z",
+    "last_run_utc": "2026-11-30T09:28:23Z",
     "new_count": 1,
-    "last_article_date": "2026-11-30",
-    "last_updated_run_utc": "2026-11-23T08:35:41Z"
+    "last_article_date": "2027-01-31",
+    "last_updated_run_utc": "2026-11-30T09:28:23Z"
   },
   "NBER Working Papers (Regional Economics)": {
     "source": "rss",
-    "last_run_utc": "2026-11-23T08:35:41Z",
-    "new_count": 8,
-    "last_article_date": "2026-11-23",
-    "last_updated_run_utc": "2026-11-23T08:35:41Z"
+    "last_run_utc": "2026-11-30T09:28:23Z",
+    "new_count": 7,
+    "last_article_date": "2026-11-30",
+    "last_updated_run_utc": "2026-11-30T09:28:23Z"
   },
   "American Economic Review": {
     "source": "crossref",
-    "last_run_utc": "2026-11-23T08:35:41Z",
+    "last_run_utc": "2026-11-30T09:28:23Z",
     "new_count": 0,
     "last_article_date": "2026-11-01",
     "last_updated_run_utc": "2026-11-02T07:14:17Z"
   },
   "The Quarterly Journal of Economics": {
     "source": "crossref",
-    "last_run_utc": "2026-11-23T08:35:41Z",
-    "new_count": 1,
-    "last_article_date": "2026-11-17",
-    "last_updated_run_utc": "2026-11-23T08:35:41Z"
+    "last_run_utc": "2026-11-30T09:28:23Z",
+    "new_count": 3,
+    "last_article_date": "2026-11-26",
+    "last_updated_run_utc": "2026-11-30T09:28:23Z"
   },
   "The Review of Economic Studies": {
     "source": "crossref",
-    "last_run_utc": "2026-11-23T08:35:41Z",
-    "new_count": 2,
-    "last_article_date": "2026-11-18",
-    "last_updated_run_utc": "2026-11-23T08:35:41Z"
+    "last_run_utc": "2026-11-30T09:28:23Z",
+    "new_count": 5,
+    "last_article_date": "2026-11-26",
+    "last_updated_run_utc": "2026-11-30T09:28:23Z"
   }
 }
