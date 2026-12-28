@@ -7,6 +7,7 @@
 - 按来源（近期文章/正式卷期）统一记录状态，连续两次定时周报失败告警；成功但 45 天无可观察更新时独立提示。失败后自动补偿查询窗口，首次连续失败也保留覆盖起点；邮件发送成功后再更新已发送状态。
 - 新增 `--audit` / Actions `audit_only` 只读增量预览：检查 REStat、AEJ Applied、EJ 和其他数据源历史更新，另核对 REStud 第 93 卷第 4–6 期。不发信，不写状态与历史简报，预览由 Actions artifact 提供。
 - 新增回归测试与独立验证工作流。旧失败计数、订阅范围、收件地址、正式周报时间不变。
+- 2026-12-28 实网验证（Actions #3）：16 项测试通过；全部 Crossref 近期与卷期查询成功，REStat 查得 10 篇未发文章、EJ 查得 116 篇、AEJ Applied 查得 13 篇；REStud 93/4–6 三期分别查得 20、18、18 条目录记录（含已推送文章）。Journal of Population Economics RSS 仍返回 503，Journal of Human Resources RSS 仍返回 429，后续继续监测；只读审计未发送邮件、未改写已发送状态。
 
 
 本文件记录项目的主要维护变更。自动运行产生的缓存更新（`seen_*.json`、`fail_counts_*.json`）不单独列入。
