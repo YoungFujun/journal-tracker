@@ -38,6 +38,17 @@ jobs:
         run: |
           python -u run_all_trackers.py --audit
           git diff --exit-code -- state digests
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("audit/source_report.json").read_text())
+          failed = [key for key, record in report["sources"].items()
+                    if record.get("source") == "crossref" and record.get("status") != "success"]
+          issues = json.loads(Path("audit/restud_issues.json").read_text())
+          missing = sorted({"93/4", "93/5", "93/6"} - set(issues["issues"]))
+          if failed or missing:
+              raise SystemExit(f"Crossref failures: {failed}; missing REStud issues: {missing}")
+          PY
       - name: Upload preview
         if: always() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/maintenance/')))
         uses: actions/upload-artifact@v7

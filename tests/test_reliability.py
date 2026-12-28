@@ -99,6 +99,24 @@ class FetchTests(unittest.TestCase):
         ]):
             self.assertEqual([x["DOI"] for x in client.crossref_items("0034-6535",{"filter":"type:journal-article"},rows=2)],["10.1000/a","10.1000/b","10.1000/c"])
 
+    def test_cursor_pagination_omits_incompatible_server_sort(self):
+        import http_client
+        from urllib.parse import parse_qs, urlsplit
+        client = http_client.RequestClient()
+        old = {"DOI":"10.1000/old","published":{"date-parts":[[2026,1,1]]}}
+        new = {"DOI":"10.1000/new","published":{"date-parts":[[2026,12,1]]}}
+        def fetch(url):
+            params = parse_qs(urlsplit(url).query)
+            self.assertNotIn("sort", params)
+            self.assertNotIn("order", params)
+            self.assertEqual(params["cursor"], ["*"])
+            return {"message":{"items":[old,new]}}
+        with patch.object(client,"crossref_json",side_effect=fetch):
+            result = client.crossref_items("0034-6535",{
+                "filter":"type:journal-article","sort":"published","order":"desc"
+            })
+        self.assertEqual([item["DOI"] for item in result],["10.1000/new","10.1000/old"])
+
 class StateTests(unittest.TestCase):
     def test_monitor_counts_once_per_scheduled_week_and_recovery(self):
         import source_health

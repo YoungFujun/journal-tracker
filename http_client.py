@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
 import feedparser
+from article_utils import crossref_date
 
 USER_AGENT = "journal-tracker/2.0"
 RETRY_STATUS = {408, 429, 500, 502, 503, 504}
@@ -89,7 +90,18 @@ class RequestClient:
         return self._cached(("crossref", url), fetch)
 
     def crossref_items(self, issn, params, rows=100, max_pages=100):
-        """Cursor pagination; never mark partially retrieved results successful."""
+        """Cursor pagination; sort locally (Crossref no longer allows cursor+sort)."""
+        params = dict(params)
+        sort = params.pop("sort", None)
+        order = params.pop("order", "desc")
+        if sort not in (None, "published") or order not in ("asc", "desc"):
+            raise ValueError("Unsupported local Crossref ordering")
+
+        def finish(items):
+            if sort == "published":
+                return sorted(items, key=crossref_date, reverse=order == "desc")
+            return items
+
         cursor = "*"
         result = []
         seen_pages = set()
@@ -100,14 +112,14 @@ class RequestClient:
             if not isinstance(items, list):
                 raise ValueError("Crossref response contains no items list")
             if not items:
-                return result
+                return finish(result)
             signature = tuple(str(i.get("DOI", "")) for i in items)
             if signature in seen_pages:
                 raise ValueError("Crossref cursor repeated a page")
             seen_pages.add(signature)
             result.extend(items)
             if len(items) < rows:
-                return result
+                return finish(result)
             cursor = data.get("next-cursor")
             if not cursor:
                 raise ValueError("Crossref pagination missing next-cursor")
