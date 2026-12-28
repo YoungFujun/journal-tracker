@@ -23,12 +23,15 @@ from pathlib import Path
 from typing import Callable
 
 import top5_tracker
+import http_client
+import source_health
+from article_utils import crossref_date, crossref_article, ARTICLE_FIELDS
 
 STATE_DIR   = Path(__file__).resolve().parent / "state"
 DIGEST_DIR  = Path(__file__).resolve().parent / "digests"
+AUDIT_DIR = Path(__file__).resolve().parent / "audit"
 SMTP_HOST   = "smtp.163.com"
 SMTP_PORT   = 465
-FAIL_THRESHOLD = 5
 
 
 # ── 配置 dataclass ─────────────────────────────────────────────────────────────
@@ -160,6 +163,8 @@ def _reconstruct_abstract(inverted_index: dict) -> str:
             words[pos] = word
     return " ".join(words[i] for i in sorted(words))
 
+_ABSTRACT_CACHE = {}
+
 def enrich_abstracts(articles: dict, extra_filter: Callable[[str], bool] | None = None):
     missing = [
         (j, i) for j, items in articles.items()
@@ -171,13 +176,19 @@ def enrich_abstracts(articles: dict, extra_filter: Callable[[str], bool] | None 
         print("  摘要补充：无需补充")
         return
     print(f"  摘要补充：对 {len(missing)} 篇文章查询 OpenAlex + Semantic Scholar...")
-    headers = {"User-Agent": "journal-tracker/1.0 (mailto:research@example.com)"}
-    oa_n, ss_n = 0, 0
+    headers = {"User-Agent": http_client.USER_AGENT}
+    oa_n, ss_n, cache_n = 0, 0, 0
     for journal, idx in missing:
         articles[journal][idx]["abstract"] = ""
         a = articles[journal][idx]
         abstract = ""
         doi = a.get("doi") or _extract_doi(a["link"]) or _extract_doi(a["uid"])
+        if doi and doi.lower() in _ABSTRACT_CACHE:
+            abstract = _ABSTRACT_CACHE[doi.lower()]
+            if abstract:
+                articles[journal][idx]["abstract"] = abstract
+                cache_n += 1
+            continue
         if doi:
             try:
                 doi_url = urllib.parse.quote(f"https://doi.org/{doi}", safe="")
@@ -205,23 +216,27 @@ def enrich_abstracts(articles: dict, extra_filter: Callable[[str], bool] | None 
                     ss_n += 1
             else:
                 oa_n += 1
+        if doi:
+            _ABSTRACT_CACHE[doi.lower()] = abstract
         if abstract:
             articles[journal][idx]["abstract"] = abstract
-    still = len(missing) - oa_n - ss_n
-    print(f"  摘要补充完成：{oa_n} 篇来自 OpenAlex，{ss_n} 篇来自 Semantic Scholar，{still} 篇未能补充")
+    still = len(missing) - oa_n - ss_n - cache_n
+    print(f"  摘要补充完成：{oa_n} 篇来自 OpenAlex，{ss_n} 篇来自 Semantic Scholar，{cache_n} 篇来自本轮缓存，{still} 篇未能补充")
 
 
 # ── 抓取 RSS ───────────────────────────────────────────────────────────────────
 
 def fetch_rss(cfg: TrackerConfig, seen: set, exclude_names=None) -> tuple:
     results, errors = {}, {}
-    cutoff = datetime.now(timezone.utc) - timedelta(days=21)
     excluded = set(exclude_names or [])
     for name, url in cfg.journals:
         if name in excluded:
             continue
         try:
-            feed = feedparser.parse(url)
+            cutoff = datetime.strptime(source_health.cutoff(name), "%Y-%m-%d")
+            feed = http_client.CLIENT.rss(url)
+            dates = [e.get("published_parsed") or e.get("updated_parsed") for e in feed.entries]
+            observed = max((datetime(*d[:3]).strftime("%Y-%m-%d") for d in dates if d), default="")
             new_items = []
             for entry in feed.entries:
                 uid = entry.get("id") or entry.get("link", "")
@@ -229,7 +244,7 @@ def fetch_rss(cfg: TrackerConfig, seen: set, exclude_names=None) -> tuple:
                     continue
                 published = entry.get("published_parsed") or entry.get("updated_parsed")
                 pub_str = datetime(*published[:3]).strftime("%Y-%m-%d") if published else ""
-                if published and datetime(*published[:6]) < cutoff.replace(tzinfo=None):
+                if published and datetime(*published[:6]) < cutoff:
                     continue
                 authors = ""
                 if hasattr(entry, "authors"):
@@ -263,6 +278,7 @@ def fetch_rss(cfg: TrackerConfig, seen: set, exclude_names=None) -> tuple:
                     if item is None:
                         continue
                 new_items.append(item)
+            source_health.record("recent:"+name, "rss", observed_date=observed, count=len(feed.entries))
             if new_items:
                 results[name] = new_items
                 print(f"  {name}: {len(new_items)} 篇")
@@ -270,6 +286,7 @@ def fetch_rss(cfg: TrackerConfig, seen: set, exclude_names=None) -> tuple:
                 print(f"  {name}: 无新文章")
         except Exception as e:
             errors[name] = str(e)
+            source_health.record("recent:"+name, "rss", error=str(e))
             print(f"  {name}: ERROR - {e}")
     return results, errors
 
@@ -278,52 +295,26 @@ def fetch_rss(cfg: TrackerConfig, seen: set, exclude_names=None) -> tuple:
 
 def fetch_crossref(cfg: TrackerConfig, seen: set, exclude_names=None) -> tuple:
     results, errors = {}, {}
-    from_date = (datetime.now(timezone.utc) - timedelta(days=21)).strftime("%Y-%m-%d")
     excluded = set(exclude_names or [])
+    seen_dois = top5_tracker._extract_seen_dois(seen)
     for name, issn in cfg.crossref_journals:
         if name in excluded:
             continue
         try:
-            url = (
-                f"https://api.crossref.org/journals/{issn}/works"
-                f"?sort=published&order=desc&rows=50"
-                f"&filter=from-pub-date:{from_date}"
-                f"&select=DOI,title,author,published,abstract,URL"
-            )
-            req = urllib.request.Request(
-                url, headers={"User-Agent": "journal-tracker/1.0 (mailto:research@example.com)"}
-            )
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                data = json.loads(resp.read())
+            items = http_client.CLIENT.crossref_items(issn, {
+                "sort": "published", "order": "desc",
+                "filter": f"from-pub-date:{source_health.cutoff(name)},type:journal-article",
+                "select": ARTICLE_FIELDS,
+            })
+            observed = max((crossref_date(item) for item in items), default="")
             new_items = []
-            for item in data.get("message", {}).get("items", []):
-                uid = item.get("DOI", "")
-                if not uid or uid in seen:
+            for item in items:
+                doi = item.get("DOI") or ""
+                if not doi or doi in seen or doi.lower() in seen_dois:
                     continue
-                title = " ".join(item.get("title", ["(no title)"]))
-                link  = item.get("URL") or f"https://doi.org/{uid}"
-                authors = ", ".join(
-                    f"{a.get('given','')} {a.get('family','')}".strip()
-                    for a in item.get("author", [])[:5]
-                )
-                abstract = re.sub(r"<[^>]+>", "", item.get("abstract", "")).strip()
-                pd = item.get("published", {}).get("date-parts", [[]])[0]
-                pub_str = "-".join(str(p).zfill(2) for p in pd) if pd else ""
-                if len(pd) >= 3:
-                    date_display = pub_str
-                elif len(pd) == 2:
-                    try:
-                        date_display = datetime(pd[0], pd[1], 1).strftime("%B %Y")
-                    except (ValueError, TypeError):
-                        date_display = pub_str
-                else:
-                    date_display = pub_str
-                new_items.append({
-                    "title": title, "link": link, "authors": authors,
-                    "abstract": abstract, "date": pub_str,
-                    "date_display": date_display, "date_key": pub_str,
-                    "uid": uid,
-                })
+                new_items.append(crossref_article(item))
+                seen_dois.add(doi.lower())
+            source_health.record("recent:"+name, "crossref", observed_date=observed, count=len(items))
             if new_items:
                 results[name] = new_items
                 print(f"  {name}: {len(new_items)} 篇 (CrossRef)")
@@ -331,6 +322,7 @@ def fetch_crossref(cfg: TrackerConfig, seen: set, exclude_names=None) -> tuple:
                 print(f"  {name}: 无新文章 (CrossRef)")
         except Exception as e:
             errors[name] = str(e)
+            source_health.record("recent:"+name, "crossref", error=str(e))
             print(f"  {name}: ERROR (CrossRef) - {e}")
     return results, errors
 
@@ -409,7 +401,7 @@ def build_html(
         if without_abs:
             no_abs_note = (
                 f'<div style="font-size:14px; color:#6b7280; line-height:1.45; margin:-8px 0 18px 0;">'
-                f'{len(without_abs)} article{"s" if len(without_abs) != 1 else ""} in this journal do not provide abstracts via RSS.'
+                f'{len(without_abs)} article{"s" if len(without_abs) != 1 else ""} in this journal have no available abstract.'
                 f'</div>'
             )
         sections += f"""
@@ -517,6 +509,14 @@ def save_digest(cfg: TrackerConfig, html_body: str, subject: str) -> Path:
     folder = DIGEST_DIR / cfg.script_name / f"{now.year}-Q{quarter}"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{now.strftime('%Y-%m-%d')}.html"
+    if path.exists():
+        # Preserve the already sent archive when a formal manual run has new content.
+        stem = now.strftime("%Y-%m-%d-%H%M%S")
+        path = folder / f"{stem}.html"
+        seq = 1
+        while path.exists():
+            path = folder / f"{stem}-{seq}.html"
+            seq += 1
     path.write_text(f"<!-- subject: {html.escape(subject)} -->\n{html_body}", encoding="utf-8")
     print(f"Digest 副本已保存: {path}")
     return path
@@ -535,81 +535,50 @@ def send_email(cfg: TrackerConfig, html_body: str, subject: str):
     msg.attach(MIMEText(html_body, "html", "utf-8"))
     with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT) as server:
         server.login(sender, password)
-        server.sendmail(sender, recipients, msg.as_string())
+        refused = server.sendmail(sender, recipients, msg.as_string())
+        if refused:
+            raise smtplib.SMTPRecipientsRefused(refused)
     print(f"邮件已发送至 {', '.join(recipients)}")
 
 
-def send_alert(cfg: TrackerConfig, triggered: dict):
-    alert_recipient = os.environ.get("EMAIL_ALERT", "")
-    if not alert_recipient:
-        print("EMAIL_ALERT not configured, skipping alert.")
-        return
-    sender   = os.environ["EMAIL_SENDER"]
-    password = os.environ["EMAIL_PASSWORD"]
-    rows = ""
-    for name, (err_msg, count) in triggered.items():
-        rows += f"""
-          <tr>
-            <td style="padding:8px 12px; border-bottom:1px solid #fee2e2; font-weight:600;">{name}</td>
-            <td style="padding:8px 12px; border-bottom:1px solid #fee2e2; text-align:center;">{count}</td>
-            <td style="padding:8px 12px; border-bottom:1px solid #fee2e2; font-family:monospace;
-                       font-size:12px; color:#b91c1c; word-break:break-all;">{err_msg}</td>
-          </tr>"""
-    n = len(triggered)
-    html_body = f"""<!DOCTYPE html>
-<html><head><meta charset="UTF-8"></head>
-<body style="margin:0; padding:0; background:#f8fafc; font-family:-apple-system, Arial, sans-serif;">
-  <div style="max-width:700px; margin:24px auto; background:#fff;
-              border-radius:8px; overflow:hidden; box-shadow:0 1px 4px rgba(0,0,0,.08);">
-    <div style="background:#dc2626; padding:24px 32px;">
-      <h1 style="color:#fff; margin:0; font-size:20px;">Journal Tracker · RSS Alert</h1>
-      <p style="color:#fecaca; margin:6px 0 0; font-size:13px;">
-        脚本 <strong>{cfg.script_name}</strong> 中有 {n} 个期刊已连续 {FAIL_THRESHOLD} 周抓取失败
-      </p>
-    </div>
-    <div style="padding:24px 32px;">
-      <table width="100%" cellpadding="0" cellspacing="0"
-             style="border-collapse:collapse; border:1px solid #fee2e2; border-radius:6px; overflow:hidden;">
-        <thead>
-          <tr style="background:#fef2f2;">
-            <th style="padding:8px 12px; text-align:left; font-size:13px; color:#991b1b; white-space:nowrap;">期刊</th>
-            <th style="padding:8px 12px; text-align:center; font-size:13px; color:#991b1b; white-space:nowrap;">连续失败周数</th>
-            <th style="padding:8px 12px; text-align:left; font-size:13px; color:#991b1b;">错误信息</th>
-          </tr>
-        </thead>
-        <tbody>{rows}</tbody>
-      </table>
-      <p style="margin:20px 0 0; font-size:13px; color:#475569; line-height:1.6;">
-        处理方式：前往 <strong>GitHub Actions</strong> 查看详细日志，确认 RSS 地址失效后
-        在 <code>{cfg.script_name}.py</code> 中更新对应 URL 并提交。
-      </p>
-    </div>
-  </div>
-</body></html>"""
-    msg = MIMEMultipart("alternative")
-    msg["Subject"] = f"[Journal Tracker · {cfg.script_name}] {n} journal{'s' if n > 1 else ''} failing for {FAIL_THRESHOLD}+ weeks"
-    msg["From"]    = sender
-    msg["To"]      = alert_recipient
-    msg.attach(MIMEText(html_body, "html", "utf-8"))
-    with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT) as server:
-        server.login(sender, password)
-        server.sendmail(sender, [alert_recipient], msg.as_string())
-    print(f"告警邮件已发送至 {alert_recipient}: {list(triggered.keys())}")
+def send_source_alert(alerts: dict, recovered=(), stale=()):
+    """Single maintenance notification, separate from recipient digests."""
+    recipient = os.environ.get("EMAIL_ALERT", "")
+    if not recipient or (not alerts and not recovered and not stale):
+        return False
+    rows = "".join(
+        f"<tr><td>{html.escape(key)}</td><td>{v.get('consecutive_failed_weeks',0)}</td>"
+        f"<td>{html.escape(v.get('last_error',''))}</td></tr>"
+        for key,v in alerts.items()
+    )
+    recovery = ", ".join(html.escape(key) for key in sorted(recovered))
+    stale_text = ", ".join(html.escape(key) for key in sorted(stale))
+    body = ("<h2>Journal Tracker · 数据源告警</h2>"
+            "<p>以下来源在连续定时运行中失败；近期文章和正式卷期分别统计。</p>"
+            "<table border='1' cellpadding='6'><tr><th>来源</th><th>失败周数</th><th>错误</th></tr>"
+            + rows + "</table>" + (f"<p>已恢复：{recovery}</p>" if recovery else "")
+            + (f"<p>45 天未观察到内容更新，需人工核实（不是抓取失败）：{stale_text}</p>" if stale_text else ""))
+    cfg = TrackerConfig("maintenance", date.today(), "EMAIL_ALERT", [], [])
+    send_email(cfg, body, f"[Journal Tracker] {len(alerts)} sources failing; {len(recovered)} recovered")
+    return True
 
 
 # ── 主流程 ────────────────────────────────────────────────────────────────────
 
-def run_tracker(
+def _run_tracker(
     cfg: TrackerConfig,
     shared_top5_articles=None,
     shared_top5_article_errors=None,
     shared_top5_issues=None,
 ):
     test_mode    = "--test" in sys.argv
+    audit_mode = "--audit" in sys.argv
     preview_mode = "--preview" in sys.argv   # 全量抓取，生成本地HTML，不发信，不写缓存
     week_str  = datetime.now(timezone.utc).strftime("Week of %Y-%m-%d")
     issue_num = (datetime.now(timezone.utc).date() - cfg.start_date).days // 7 + 1
-    if preview_mode:
+    if audit_mode:
+        mode_label = "【补抓审计·不发信】"
+    elif preview_mode:
         mode_label = "【预览模式·全量】"
     elif test_mode:
         mode_label = "【测试模式·全量】"
@@ -618,7 +587,6 @@ def run_tracker(
     print(f"=== {cfg.script_name} tracker · {week_str} · 第{issue_num}期 · {mode_label} ===")
 
     seen        = set() if (test_mode or preview_mode) else load_seen(cfg)
-    fail_counts = load_fail_counts(cfg)
     print(f"已记录文章数: {len(seen)}")
 
     exclude_names = top5_tracker.TOP5_JOURNAL_NAMES
@@ -634,35 +602,24 @@ def run_tracker(
         )
     )
 
-    enrich_abstracts(articles, cfg.extra_abstract_filter)
-    # own_errors: 仅本脚本自己负责抓取的期刊错误，用于 fail_counts 和告警
-    # Top5 共享错误不计入各脚本计数，避免单次失败触发 5 封重复告警
+    if not audit_mode:
+        enrich_abstracts(articles, cfg.extra_abstract_filter)
+    # Errors are aggregated once by source_health rather than by recipient.
     own_errors = {**rss_errors, **cr_errors}
-
-    if not test_mode and not preview_mode:
-        all_names = [n for n, _ in cfg.journals] + [n for n, _ in cfg.crossref_journals]
-        for name in all_names:
-            fail_counts[name] = fail_counts.get(name, 0) + 1 if name in own_errors else 0
-        save_fail_counts(cfg, fail_counts)
-        triggered = {
-            name: (own_errors[name], fail_counts[name])
-            for name in own_errors
-            if fail_counts[name] == FAIL_THRESHOLD
-        }
-        if triggered:
-            send_alert(cfg, triggered)
+    if shared_top5_article_errors:
+        own_errors.update(shared_top5_article_errors)
 
     total = sum(len(v) for v in articles.values())
     print(f"本次获取文章: {total} 篇（共 {len(articles)} 个期刊有更新）")
-    if not test_mode and not preview_mode:
-        update_journal_watermarks(cfg, articles)
 
     print("检测最新 Issue 目录...")
     issue_sections, new_issue_seen, updated_issue_state = fetch_new_issues(
         cfg, seen, public_issue_payload=shared_top5_issues
     )
 
-    if total == 0 and not issue_sections:
+    if total == 0 and not issue_sections and not audit_mode:
+        if not test_mode and not preview_mode:
+            update_journal_watermarks(cfg, articles)
         print("无新内容，跳过发送。")
         return
 
@@ -672,7 +629,17 @@ def run_tracker(
         issue_sections=issue_sections,
     )
 
-    if preview_mode:
+    if audit_mode:
+        out_dir = AUDIT_DIR
+        out_dir.mkdir(exist_ok=True)
+        (out_dir / f"{cfg.script_name}.html").write_text(html_body, encoding="utf-8")
+        (out_dir / f"{cfg.script_name}.json").write_text(json.dumps({
+            "new_count": total, "journals": {name:len(items) for name,items in articles.items()},
+            "errors": own_errors,
+            "new_issues": {name: f"{info['volume']}/{info['issue']}" for name,info in issue_sections.items()},
+        },indent=2,ensure_ascii=False),encoding="utf-8")
+        print(f"Audit only: {cfg.script_name}: {total} unseen articles")
+    elif preview_mode:
         out_path = Path(__file__).resolve().parent / f"preview_{cfg.script_name}.html"
         out_path.write_text(html_body, encoding="utf-8")
         print(f"预览模式：HTML 已写入 {out_path}，未发送邮件，缓存未更新。")
@@ -682,6 +649,8 @@ def run_tracker(
         print("测试完成，缓存未更新。")
     else:
         subject = f"第{issue_num}期 · Journal Weekly Digest · {total} new articles — {week_str}"
+        # Never commit an article or issue as sent before SMTP acknowledges it.
+        send_email(cfg, html_body, subject)
         for items in articles.values():
             for a in items:
                 seen.add(a["uid"])
@@ -689,5 +658,26 @@ def run_tracker(
         save_seen(cfg, seen)
         save_issue_state(cfg, updated_issue_state)
         save_digest(cfg, html_body, subject)
-        send_email(cfg, html_body, subject)
+        update_journal_watermarks(cfg, articles)
         print("完成，缓存已更新。")
+
+
+
+def run_tracker(cfg: TrackerConfig, shared_top5_articles=None,
+                shared_top5_article_errors=None, shared_top5_issues=None):
+    owner = source_health.MONITOR is None
+    monitor = source_health.MONITOR
+    if owner:
+        read_only = any(flag in sys.argv for flag in ("--test","--preview","--audit"))
+        monitor = source_health.configure(STATE_DIR/"source_health.json",
+                                          read_only=read_only, audit="--audit" in sys.argv)
+    completed = False
+    try:
+        result = _run_tracker(cfg, shared_top5_articles, shared_top5_article_errors, shared_top5_issues)
+        completed = True
+        return result
+    finally:
+        if owner:
+            monitor.delivery_result(completed, all_enabled=False)
+            monitor.save()
+            source_health.MONITOR = None

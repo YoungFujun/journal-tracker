@@ -6,6 +6,10 @@ on:
     - cron: "0 1 * * 1"
   workflow_dispatch:
     inputs:
+      audit_only:
+        description: "历史补抓预览（所有预设，不发信、不写缓存）"
+        type: boolean
+        default: false
       run_main:
         description: "Run journal_tracker.py (main, 正式)"
         type: boolean
@@ -35,9 +39,14 @@ on:
         type: boolean
         default: true
 
+concurrency:
+  group: journal-weekly-digest-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   fetch-and-notify:
     runs-on: ubuntu-latest
+    timeout-minutes: 55
     permissions:
       contents: write
 
@@ -51,12 +60,17 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: pip install feedparser
+        run: pip install -r requirements.txt
+
+      - name: Regression tests
+        run: python -m unittest discover -s tests -v
 
       - name: Run trackers (正式)
-        if: github.event_name == 'schedule' || inputs.run_main == true || inputs.run_xu == true || inputs.run_huang == true || inputs.run_tan == true || inputs.run_yin == true
+        id: formal
+        if: github.event_name == 'schedule' || (!inputs.audit_only && !inputs.test_main && (inputs.run_main || inputs.run_xu || inputs.run_huang || inputs.run_tan || inputs.run_yin))
         env:
           EMAIL_SENDER:             ${{ secrets.EMAIL_SENDER }}
+          CROSSREF_MAILTO:          ${{ secrets.CROSSREF_MAILTO }}
           EMAIL_PASSWORD:           ${{ secrets.EMAIL_PASSWORD }}
           EMAIL_RECIPIENT:          ${{ secrets.EMAIL_RECIPIENT }}
           EMAIL_RECIPIENT_XU:       ${{ secrets.EMAIL_RECIPIENT_XU != '' && secrets.EMAIL_RECIPIENT_XU || secrets.EMAIL_RECIPIENT_YIFAN }}
@@ -69,19 +83,36 @@ jobs:
           RUN_HUANG:                ${{ github.event_name == 'schedule' || inputs.run_huang == true }}
           RUN_TAN:                  ${{ github.event_name == 'schedule' || inputs.run_tan == true }}
           RUN_YIN:                  ${{ github.event_name == 'schedule' || inputs.run_yin == true }}
-        run: python run_all_trackers.py
+        run: python -u run_all_trackers.py
 
       - name: Run tracker (main, 测试)
-        if: inputs.test_main == true
+        if: inputs.test_main == true && inputs.audit_only != true
         env:
           EMAIL_SENDER:    ${{ secrets.EMAIL_SENDER }}
+          CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
           EMAIL_PASSWORD:  ${{ secrets.EMAIL_PASSWORD }}
           EMAIL_RECIPIENT: ${{ secrets.EMAIL_RECIPIENT }}
           EMAIL_ALERT:     ${{ secrets.EMAIL_ALERT }}
           TEST_LABEL:      ${{ inputs.test_label }}
         run: python journal_tracker.py --test
 
+      - name: Audit historical coverage (read-only)
+        if: inputs.audit_only == true
+        env:
+          CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
+          EMAIL_SENDER: ${{ secrets.EMAIL_SENDER }}
+        run: python -u run_all_trackers.py --audit
+
+      - name: Upload audit preview
+        if: always() && inputs.audit_only == true
+        uses: actions/upload-artifact@v7
+        with:
+          name: journal-audit-preview
+          path: audit/
+          if-no-files-found: warn
+
       - name: Commit updated cache files
+        if: always() && (steps.formal.outcome == 'success' || steps.formal.outcome == 'failure')
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
