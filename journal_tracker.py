@@ -20,7 +20,6 @@ JOURNALS = [
     ("Journal of Labor Economics",                     "https://www.journals.uchicago.edu/action/showFeed?type=etoc&feed=rss&jc=jole"),
     ("Journal of Development Economics",               "https://rss.sciencedirect.com/publication/science/03043878"),
     ("Journal of Public Economics",                    "https://rss.sciencedirect.com/publication/science/00472727"),
-    ("Journal of Population Economics",                "https://link.springer.com/search.rss?facet-content-type=Article&facet-journal-id=148&channel-name=Journal+of+Population+Economics"),
     # 中国经济
     ("China Economic Review",                          "https://rss.sciencedirect.com/publication/science/1043951X"),
     # 金融
@@ -32,6 +31,7 @@ JOURNALS = [
 
 # OUP RSS 为静态当期期号 feed，季刊/双月刊期间内所有文章日期均超出窗口，改用 CrossRef
 CROSSREF_JOURNALS = [
+    ("Journal of Population Economics", "1432-1475"),  # Crossref primary; publisher RSS backup in tracker_core
     ("The Economic Journal", "0013-0133"),
     ("American Economic Review",               "0002-8282"),
     ("The Review of Economics and Statistics", "0034-6535"),

@@ -15,7 +15,7 @@ import calendar
 import feedparser
 import urllib.request
 import urllib.parse
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone, timedelta, date
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -32,6 +32,11 @@ DIGEST_DIR  = Path(__file__).resolve().parent / "digests"
 AUDIT_DIR = Path(__file__).resolve().parent / "audit"
 SMTP_HOST   = "smtp.163.com"
 SMTP_PORT   = 465
+
+# Journals with a publisher RSS backup to their paginated Crossref primary.
+CROSSREF_RSS_BACKUPS = {
+    "Journal of Population Economics": "https://link.springer.com/search.rss?facet-content-type=Article&facet-journal-id=148&channel-name=Journal+of+Population+Economics",
+}
 
 
 # ── 配置 dataclass ─────────────────────────────────────────────────────────────
@@ -226,9 +231,11 @@ def enrich_abstracts(articles: dict, extra_filter: Callable[[str], bool] | None 
 
 # ── 抓取 RSS ───────────────────────────────────────────────────────────────────
 
-def fetch_rss(cfg: TrackerConfig, seen: set, exclude_names=None) -> tuple:
+def fetch_rss(cfg: TrackerConfig, seen: set, exclude_names=None, *, primary_error="") -> tuple:
     results, errors = {}, {}
     excluded = set(exclude_names or [])
+    # A Crossref-to-RSS fallback must match both bare DOI and older feed URL history.
+    seen_dois = top5_tracker._extract_seen_dois(seen) if primary_error else set()
     for name, url in cfg.journals:
         if name in excluded:
             continue
@@ -277,8 +284,15 @@ def fetch_rss(cfg: TrackerConfig, seen: set, exclude_names=None) -> tuple:
                     item = cfg.per_entry_transform(entry, item)
                     if item is None:
                         continue
+                if primary_error:
+                    doi = (item.get("doi") or _extract_doi(uid) or _extract_doi(item.get("link", ""))).lower()
+                    if doi and doi in seen_dois:
+                        continue
+                    if doi:
+                        item["doi"] = doi
+                        seen_dois.add(doi)
                 new_items.append(item)
-            source_health.record("recent:"+name, "rss", observed_date=observed, count=len(feed.entries))
+            source_health.record("recent:"+name, "rss", observed_date=observed, count=len(feed.entries), primary_error=primary_error)
             if new_items:
                 results[name] = new_items
                 print(f"  {name}: {len(new_items)} 篇")
@@ -321,9 +335,20 @@ def fetch_crossref(cfg: TrackerConfig, seen: set, exclude_names=None) -> tuple:
             else:
                 print(f"  {name}: 无新文章 (CrossRef)")
         except Exception as e:
-            errors[name] = str(e)
-            source_health.record("recent:"+name, "crossref", error=str(e))
-            print(f"  {name}: ERROR (CrossRef) - {e}")
+            error = str(e)
+            backup = CROSSREF_RSS_BACKUPS.get(name)
+            if backup:
+                print(f"  {name}: Crossref unavailable ({error}); trying publisher RSS backup")
+                backup_cfg = replace(cfg, journals=[(name, backup)], crossref_journals=[])
+                recovered, backup_errors = fetch_rss(backup_cfg, seen, primary_error=error)
+                if name not in backup_errors:
+                    results.update(recovered)
+                    print(f"  {name}: RSS backup succeeded; keep historical Crossref catch-up window pending")
+                    continue
+                error = f"Crossref: {error}; RSS backup: {backup_errors[name]}"
+            errors[name] = error
+            source_health.record("recent:"+name, "crossref", error=error)
+            print(f"  {name}: ERROR - {error}")
     return results, errors
 
 
