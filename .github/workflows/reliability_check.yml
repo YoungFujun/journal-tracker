@@ -30,6 +30,33 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Regression tests
         run: python -m unittest discover -s tests -v
+      - name: JPopE targeted live source check (no email or writes)
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'repair/jpope-')
+        env:
+          CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
+          EMAIL_SENDER: ${{ secrets.EMAIL_SENDER }}
+        run: |
+          python -u - <<'PY'
+          from dataclasses import replace
+          import journal_tracker, huang, tan
+          import tracker_core as core
+          import source_health
+          name = "Journal of Population Economics"
+          monitor = source_health.configure(core.STATE_DIR/"source_health.json", read_only=True, audit=True)
+          for module in (journal_tracker, huang, tan):
+              cfg = replace(module.CONFIG, journals=[], crossref_journals=[(name,"1432-1475")])
+              result, errors = core.fetch_crossref(cfg, core.load_seen(cfg))
+              record = monitor.records["recent:"+name]
+              assert not errors, errors
+              assert record["source"] == "crossref" and record["status"] == "success", record
+              assert record.get("records_returned",0) > 0, record
+              assert record.get("latest_observed_date","") >= "2026-12-11", record
+              unseen = result.get(name, [])
+              print(f"JPopE {cfg.script_name}: {record['records_returned']} metadata records from {monitor.from_date('recent:'+name)}, latest {record['latest_observed_date']}; {len(unseen)} unseen articles")
+              for item in unseen:
+                  print(f"  Unseen DOI: {item['doi']} ({item['date']})")
+          PY
+          git diff --exit-code -- state digests
       - name: Live historical preview (no email or writes)
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/maintenance/'))
         env:

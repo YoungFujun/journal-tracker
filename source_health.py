@@ -43,7 +43,7 @@ class SourceMonitor:
             cutoff = min(cutoff, audit_dates.get(key.removeprefix("recent:"), date(2026,11,1)))
         return cutoff.isoformat()
 
-    def record(self, key, source, *, error=None, observed_date="", count=None):
+    def record(self, key, source, *, error=None, observed_date="", count=None, primary_error=""):
         record = self.records.setdefault(key, {})
         stamp = self.now.strftime("%Y-%m-%dT%H:%M:%SZ")
         record.update(source=source, last_attempt_utc=stamp)
@@ -61,6 +61,12 @@ class SourceMonitor:
                 record["last_content_change_utc"] = stamp
                 record.pop("stale_notified",None)
             record.setdefault("first_success_utc", stamp)
+            if primary_error:
+                # A finite RSS feed may not cover the full backlog; retry the primary window later.
+                record["primary_error"] = str(primary_error)
+                record["pending_delivery_from"] = self.from_date(key)
+            else:
+                record.pop("primary_error", None)
         else:
             record.update(status="failed", last_error=str(error))
             if self.scheduled and record.get("last_failed_week") != self.week:
@@ -87,7 +93,7 @@ class SourceMonitor:
             record = self.records[key]
             if not success:
                 record["pending_delivery_from"] = self.from_date(key)
-            elif all_enabled and record.get("status") == "success":
+            elif all_enabled and record.get("status") == "success" and not record.get("primary_error"):
                 record.pop("pending_delivery_from", None)
 
     def stale(self):
