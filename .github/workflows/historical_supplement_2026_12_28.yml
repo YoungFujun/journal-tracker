@@ -1,0 +1,55 @@
+name: Historical Journal Supplement 2026-12-28
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/historical_supplement_2026_12_28.yml'
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Confirm delivery of missing historical content (already completed recipients are skipped)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: journal-weekly-digest-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  supplement:
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[send-supplement-2026-12-28]')) || (github.event_name == 'workflow_dispatch' && inputs.confirm == true))
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - name: Regression tests
+        run: python -m unittest discover -s tests -v
+      - name: Fetch, deduplicate and send historical supplement
+        id: delivery
+        env:
+          CROSSREF_MAILTO: ${{ secrets.CROSSREF_MAILTO }}
+          EMAIL_SENDER: ${{ secrets.EMAIL_SENDER }}
+          EMAIL_PASSWORD: ${{ secrets.EMAIL_PASSWORD }}
+          EMAIL_RECIPIENT: ${{ secrets.EMAIL_RECIPIENT }}
+          EMAIL_RECIPIENT_XU: ${{ secrets.EMAIL_RECIPIENT_XU != '' && secrets.EMAIL_RECIPIENT_XU || secrets.EMAIL_RECIPIENT_YIFAN }}
+          EMAIL_RECIPIENT_HUANG: ${{ secrets.EMAIL_RECIPIENT_HUANG != '' && secrets.EMAIL_RECIPIENT_HUANG || secrets.EMAIL_RECIPIENT_HAIHUANG }}
+          EMAIL_RECIPIENT_TAN: ${{ secrets.EMAIL_RECIPIENT_TAN != '' && secrets.EMAIL_RECIPIENT_TAN || secrets.EMAIL_RECIPIENT_JIAHUITAN }}
+          EMAIL_RECIPIENT_YIN: ${{ secrets.EMAIL_RECIPIENT_YIN != '' && secrets.EMAIL_RECIPIENT_YIN || secrets.EMAIL_RECIPIENT_SHANGYIN }}
+        run: python -u historical_backfill.py
+      - name: Persist successfully delivered supplements and state
+        if: always() && (steps.delivery.outcome == 'success' || steps.delivery.outcome == 'failure')
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add state/*.json digests
+          git diff --cached --quiet || git commit -m "chore: archive historical journal supplements [skip ci]"
+          git push origin main
