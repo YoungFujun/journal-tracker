@@ -32,7 +32,6 @@ JOURNALS = [
     ("Journal of Public Economics",          "https://rss.sciencedirect.com/publication/science/00472727"),
     ("Journal of Economic Theory",                 "https://rss.sciencedirect.com/publication/science/00220531"),
     ("Journal of Economic Behavior and Organization", "https://rss.sciencedirect.com/publication/science/01672681"),
-    ("The Economic Journal",                 "https://onlinelibrary.wiley.com/feed/14680297/most-recent"),
     # OUP 期刊（QJE、RES、RFS）改用 CrossRef，见下方
     ("Journal of Political Economy",         "https://www.journals.uchicago.edu/action/showFeed?type=etoc&feed=rss&jc=jpe"),
     ("Econometrica",                         "https://onlinelibrary.wiley.com/feed/14680262/most-recent"),
@@ -43,6 +42,7 @@ JOURNALS = [
 ]
 
 CROSSREF_JOURNALS = [
+    ("The Economic Journal", "0013-0133"),
     ("American Economic Review",                   "0002-8282"),
     ("The Review of Economics and Statistics",     "0034-6535"),
     ("American Economic Journal: Applied Economics","1945-7782"),

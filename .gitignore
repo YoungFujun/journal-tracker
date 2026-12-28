@@ -7,3 +7,5 @@ NOTES.md
 .DS_Store
 preview_*.html
 tmp/
+
+audit/
