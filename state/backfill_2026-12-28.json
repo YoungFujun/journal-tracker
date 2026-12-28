@@ -1,0 +1,27 @@
+{
+  "journal_tracker": {
+    "status": "sent",
+    "new_articles": 180,
+    "issues": 3
+  },
+  "xu": {
+    "status": "sent",
+    "new_articles": 50,
+    "issues": 3
+  },
+  "huang": {
+    "status": "sent",
+    "new_articles": 193,
+    "issues": 3
+  },
+  "tan": {
+    "status": "sent",
+    "new_articles": 177,
+    "issues": 3
+  },
+  "yin": {
+    "status": "sent",
+    "new_articles": 56,
+    "issues": 3
+  }
+}
